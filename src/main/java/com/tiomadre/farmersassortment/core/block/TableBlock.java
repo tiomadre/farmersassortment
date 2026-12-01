@@ -1,6 +1,6 @@
 package com.tiomadre.farmersassortment.core.block;
 
-import com.tiomadre.farmersassortment.core.block.state.FurnitureCoverType;
+import com.tiomadre.farmersassortment.core.block.state.FurnitureCoverType.TableCoverShape;
 import com.tiomadre.farmersassortment.core.block.entity.TableBlockEntity;
 import com.tiomadre.farmersassortment.core.item.TableItem;
 import com.tiomadre.farmersassortment.core.registry.FAAdvanceTriggers;
@@ -46,7 +46,7 @@ import java.util.Queue;
 import java.util.stream.Collectors;
 
 public class TableBlock extends HorizontalDirectionalBlock implements EntityBlock {
-    public static final EnumProperty<FurnitureCoverType> RUG = EnumProperty.create("rug", FurnitureCoverType.class);
+    public static final EnumProperty<TableCoverShape> COVER_SHAPE = EnumProperty.create("cover_shape", TableCoverShape.class);
     public static final BooleanProperty NORTH = BooleanProperty.create("north");
     public static final BooleanProperty EAST = BooleanProperty.create("east");
     public static final BooleanProperty SOUTH = BooleanProperty.create("south");
@@ -65,7 +65,7 @@ public class TableBlock extends HorizontalDirectionalBlock implements EntityBloc
     public TableBlock(Properties properties) {
         super(properties);
         this.registerDefaultState(this.stateDefinition.any()
-                .setValue(RUG, FurnitureCoverType.NONE)
+                .setValue(COVER_SHAPE, TableCoverShape.BARE)
                 .setValue(NORTH, false)
                 .setValue(EAST, false)
                 .setValue(SOUTH, false)
@@ -81,7 +81,7 @@ public class TableBlock extends HorizontalDirectionalBlock implements EntityBloc
     @Override
     public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);
-        if (state.getValue(RUG) == FurnitureCoverType.CUSTOM_CARPET
+        if (!level.isClientSide
                 && level.getBlockEntity(pos) instanceof TableBlockEntity table) {
             table.setCovering(TableItem.getCovering(stack));
         }
@@ -89,7 +89,7 @@ public class TableBlock extends HorizontalDirectionalBlock implements EntityBloc
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(RUG, NORTH, EAST, SOUTH, WEST, UPSIDE_DOWN);
+        builder.add(COVER_SHAPE, NORTH, EAST, SOUTH, WEST, UPSIDE_DOWN);
     }
 
     @Override
@@ -98,6 +98,7 @@ public class TableBlock extends HorizontalDirectionalBlock implements EntityBloc
         BlockGetter level = context.getLevel();
 
         return this.defaultBlockState()
+                .setValue(COVER_SHAPE, TableCoverShape.fromStack(TableItem.getCovering(context.getItemInHand())))
                 .setValue(NORTH, canConnect(level.getBlockState(pos.north())))
                 .setValue(EAST, canConnect(level.getBlockState(pos.east())))
                 .setValue(SOUTH, canConnect(level.getBlockState(pos.south())))
@@ -136,39 +137,36 @@ public class TableBlock extends HorizontalDirectionalBlock implements EntityBloc
             return InteractionResult.sidedSuccess(level.isClientSide);
         }
 
-        FurnitureCoverType currentRug = state.getValue(RUG);
-        FurnitureCoverType heldRug = rugTypeFromItem(heldStack.getItem());
-        ItemStack currentCover = getCovering(level, pos, state);
+        ItemStack currentCover = getCovering(level, pos);
+        TableCoverShape heldShape = TableCoverShape.fromStack(heldStack);
 
-        if (heldRug != null && (heldRug != currentRug
-                || heldRug == FurnitureCoverType.CUSTOM_CARPET && !ItemStack.isSameItemSameTags(heldStack, currentCover))) {
+        if (heldShape != TableCoverShape.BARE && !ItemStack.isSameItemSameTags(heldStack, currentCover)) {
             if (!level.isClientSide) {
-                ItemStack newCover = heldStack.copyWithCount(1);
+                if (!(level.getBlockEntity(pos) instanceof TableBlockEntity table)) {
+                    return InteractionResult.PASS;
+                }
+                ItemStack replacement = heldStack.copyWithCount(1);
                 if (!player.isCreative()) {
                     heldStack.shrink(1);
                 }
-                if (currentRug.hasRug()) {
+                if (!currentCover.isEmpty()) {
                     Block.popResource(level, pos, currentCover);
                 }
-                level.setBlock(pos, state.setValue(RUG, heldRug), Block.UPDATE_ALL);
-                if (heldRug == FurnitureCoverType.CUSTOM_CARPET && level.getBlockEntity(pos) == null) {
-                    level.setBlockEntity(new TableBlockEntity(pos, level.getBlockState(pos)));
-                }
-                if (level.getBlockEntity(pos) instanceof TableBlockEntity table) {
-                    table.setCovering(heldRug == FurnitureCoverType.CUSTOM_CARPET ? newCover : ItemStack.EMPTY);
-                }
+                level.setBlock(pos, state.setValue(COVER_SHAPE, heldShape), Block.UPDATE_ALL);
+                table.setCovering(replacement);
             }
             return InteractionResult.sidedSuccess(level.isClientSide);
         }
 
-        if (heldStack.getItem() instanceof ShearsItem && currentRug.hasRug()) {
+        if (heldStack.getItem() instanceof ShearsItem && !currentCover.isEmpty()) {
             if (!level.isClientSide) {
-                level.setBlock(pos, state.setValue(RUG, FurnitureCoverType.NONE), Block.UPDATE_ALL);
-                Block.popResource(level, pos, currentCover);
-                if (level.getBlockEntity(pos) instanceof TableBlockEntity table) {
-                    table.setCovering(ItemStack.EMPTY);
+                if (!(level.getBlockEntity(pos) instanceof TableBlockEntity table)) {
+                    return InteractionResult.PASS;
                 }
-                heldStack.hurtAndBreak(1, player, p -> p.broadcastBreakEvent(hand));
+                level.setBlock(pos, state.setValue(COVER_SHAPE, TableCoverShape.BARE), Block.UPDATE_ALL);
+                table.setCovering(ItemStack.EMPTY);
+                Block.popResource(level, pos, currentCover);
+                heldStack.hurtAndBreak(1, player, entity -> entity.broadcastBreakEvent(hand));
             }
             return InteractionResult.sidedSuccess(level.isClientSide);
         }
@@ -181,14 +179,14 @@ public class TableBlock extends HorizontalDirectionalBlock implements EntityBloc
         BlockEntity blockEntity = builder.getOptionalParameter(LootContextParams.BLOCK_ENTITY);
         ItemStack covering = blockEntity instanceof TableBlockEntity table ? table.getCovering() : ItemStack.EMPTY;
         return super.getDrops(state, builder).stream()
-                .map(stack -> stack.is(this.asItem()) ? TableItem.applyCoverToStack(stack, state.getValue(RUG), covering) : stack)
+                .map(stack -> stack.is(this.asItem()) ? TableItem.applyStoredCover(stack, covering) : stack)
                 .collect(Collectors.toList());
     }
 
     @Override
     public @NotNull ItemStack getCloneItemStack(@NotNull BlockGetter level, @NotNull BlockPos pos, @NotNull BlockState state) {
         ItemStack stack = super.getCloneItemStack(level, pos, state);
-        return TableItem.applyCoverToStack(stack, state.getValue(RUG), getCovering(level, pos, state));
+        return TableItem.applyStoredCover(stack, getCovering(level, pos));
     }
 
     @Override
@@ -258,20 +256,13 @@ public class TableBlock extends HorizontalDirectionalBlock implements EntityBloc
         level.removeBlock(abovePos, false);
     }
 
-    private ItemStack getCovering(BlockGetter level, BlockPos pos, BlockState state) {
-        FurnitureCoverType cover = state.getValue(RUG);
-        if (cover == FurnitureCoverType.CUSTOM_CARPET) {
-            return level.getBlockEntity(pos) instanceof TableBlockEntity table ? table.getCovering() : ItemStack.EMPTY;
-        }
-        return cover.rugItem() == null ? ItemStack.EMPTY : new ItemStack(cover.rugItem());
+    private ItemStack getCovering(BlockGetter level, BlockPos pos) {
+        return level.getBlockEntity(pos) instanceof TableBlockEntity table
+                ? table.getCovering() : ItemStack.EMPTY;
     }
 
     private boolean canConnect(BlockState neighborState) {
         return neighborState.is(this);
-    }
-    @Nullable
-    private FurnitureCoverType rugTypeFromItem(Item item) {
-        return FurnitureCoverType.fromItem(item);
     }
     private void grantFlipTableAdvancement(ServerPlayer player) {
         Advancement advancement = player.server.getAdvancements().getAdvancement(FAAdvanceTriggers.FLIP_TABLE);

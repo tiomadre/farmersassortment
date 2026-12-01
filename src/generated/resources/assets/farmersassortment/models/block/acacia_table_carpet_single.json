@@ -1,0 +1,11 @@
+{
+  "parent": "farmersassortment:block/template/covered_table_non_canvas",
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "cover": "farmersassortment:block/white_canvas_rug",
+    "cover_edge": "farmersassortment:block/white_canvas_rug_extrudes",
+    "leg": "minecraft:block/stripped_acacia_log",
+    "particle": "minecraft:block/stripped_acacia_log",
+    "top": "minecraft:block/stripped_acacia_log_top"
+  }
+}

@@ -66,7 +66,8 @@ public class SlatsBlock extends Block implements EntityBlock, BonemealableBlock,
     private final BlockState wood;
 
     public SlatsBlock(BlockState wood) {
-        super(BlockBehaviour.Properties.copy(wood.getBlock()).sound(SLATS_SOUND)
+        super(BlockBehaviour.Properties.copy(wood.getBlock())
+                .lightLevel(state -> wood.getLightEmission()).sound(SLATS_SOUND)
                 .noOcclusion().dynamicShape().randomTicks()
                 .isRedstoneConductor((state, level, pos) -> embedded(state))
                 .isSuffocating((state, level, pos) -> embedded(state))

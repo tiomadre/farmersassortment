@@ -1,0 +1,75 @@
+{
+  "parent": "farmersassortment:block/template/table",
+  "elements": [
+    {
+      "faces": {
+        "down": {
+          "texture": "#leg"
+        },
+        "east": {
+          "texture": "#top",
+          "uv": [
+            0.0,
+            6.0,
+            16.0,
+            10.0
+          ]
+        },
+        "north": {
+          "texture": "#top",
+          "uv": [
+            0.0,
+            6.0,
+            16.0,
+            10.0
+          ]
+        },
+        "south": {
+          "texture": "#top",
+          "uv": [
+            0.0,
+            6.0,
+            16.0,
+            10.0
+          ]
+        },
+        "up": {
+          "texture": "#leg"
+        },
+        "west": {
+          "texture": "#top",
+          "uv": [
+            0.0,
+            6.0,
+            16.0,
+            10.0
+          ]
+        }
+      },
+      "from": [
+        0,
+        12,
+        0
+      ],
+      "rotation": {
+        "angle": 0.0,
+        "axis": "y",
+        "origin": [
+          0,
+          12,
+          0
+        ]
+      },
+      "to": [
+        16,
+        16,
+        16
+      ]
+    }
+  ],
+  "textures": {
+    "leg": "minecraft:block/stripped_oak_log",
+    "particle": "minecraft:block/stripped_oak_log",
+    "top": "minecraft:block/stripped_oak_log_top"
+  }
+}

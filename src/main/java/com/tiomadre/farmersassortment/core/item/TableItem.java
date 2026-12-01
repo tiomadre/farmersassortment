@@ -57,6 +57,11 @@ public class TableItem extends BlockItem {
         return rug.rugItem() == null ? ItemStack.EMPTY : new ItemStack(rug.rugItem());
     }
 
+    public static ItemStack applyStoredCover(ItemStack table, ItemStack cover) {
+        FurnitureCoverType type = FurnitureCoverType.fromItem(cover.getItem());
+        return applyCoverToStack(table, type == null ? FurnitureCoverType.NONE : type, cover);
+    }
+
     @Override
     public void appendHoverText(@NotNull ItemStack stack, @Nullable Level level, @NotNull List<Component> tooltip, @NotNull TooltipFlag flag) {
         super.appendHoverText(stack, level, tooltip, flag);

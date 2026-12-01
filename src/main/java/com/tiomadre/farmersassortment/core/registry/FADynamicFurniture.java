@@ -173,7 +173,9 @@ public final class FADynamicFurniture extends AbstractPackResources {
             String slatsPrefix = planksId.getNamespace().equals("minecraft")
                     ? woodType : planksId.getNamespace() + "_" + woodType;
             ResourceLocation slatsId = new ResourceLocation(FarmersAssortment.MOD_ID, slatsPrefix + "_slats");
-            helper.register(slatsId, new SlatsBlock(resolveBlock(planksId).defaultBlockState()));
+            Block sourceBlock = resolveBlock(planksId);
+            int sourceLight = sourceBlock.defaultBlockState().getLightEmission();
+            helper.register(slatsId, new SlatsBlock(sourceBlock.defaultBlockState()));
             DYNAMIC_SLATS.put(slatsId.getPath(), RegistryObject.create(slatsId, ForgeRegistries.BLOCKS));
             FURNITURE_DEFINITIONS.add(new FurnitureDefinition(slatsId, "slats", planksId,
                     new ResourceLocation(planksId.getNamespace(), "block/" + planksId.getPath()),
@@ -183,14 +185,18 @@ public final class FADynamicFurniture extends AbstractPackResources {
             String prefix = planksId.getNamespace() + "_" + woodType;
             ResourceLocation texture = new ResourceLocation(planksId.getNamespace(), "block/" + planksId.getPath());
             ResourceLocation rackId = new ResourceLocation(FarmersAssortment.MOD_ID, prefix + "_rack");
-            helper.register(rackId, new RackBlock(BlockBehaviour.Properties.copy(resolveBlock(planksId)).noOcclusion()));
+            helper.register(rackId, new RackBlock(BlockBehaviour.Properties.copy(sourceBlock)
+                    .lightLevel(state -> sourceLight)
+                    .noOcclusion()));
             DYNAMIC_RACKS.put(rackId.getPath(), RegistryObject.create(rackId, ForgeRegistries.BLOCKS));
             FURNITURE_DEFINITIONS.add(new FurnitureDefinition(rackId, "rack", planksId, texture,
                     displayName(woodType) + " Rack"));
             if (!(FarmersAssortment.isForagersCompatEnabled()
                     && planksId.equals(new ResourceLocation("foragersinsight", "lilac_planks")))) {
                 ResourceLocation tableId = new ResourceLocation(FarmersAssortment.MOD_ID, prefix + "_table");
-                helper.register(tableId, new TableBlock(BlockBehaviour.Properties.copy(resolveBlock(planksId)).noOcclusion()));
+                helper.register(tableId, new TableBlock(BlockBehaviour.Properties.copy(sourceBlock)
+                        .lightLevel(state -> sourceLight)
+                        .noOcclusion()));
                 DYNAMIC_TABLES.put(tableId.getPath(), RegistryObject.create(tableId, ForgeRegistries.BLOCKS));
                 FURNITURE_DEFINITIONS.add(new FurnitureDefinition(tableId, "table", planksId, texture,
                         displayName(woodType) + " Table"));
@@ -198,7 +204,9 @@ public final class FADynamicFurniture extends AbstractPackResources {
             if (!isSupportedPlanks(planksId)) return;
             String stoolName = planksId.getNamespace() + "_" + woodType + "_stool";
             ResourceLocation stoolId = new ResourceLocation(FarmersAssortment.MOD_ID, stoolName);
-            StoolBlock stoolBlock = new StoolBlock(BlockBehaviour.Properties.copy(resolveBlock(planksId)).noOcclusion());
+            StoolBlock stoolBlock = new StoolBlock(BlockBehaviour.Properties.copy(sourceBlock)
+                    .lightLevel(state -> sourceLight)
+                    .noOcclusion());
 
             helper.register(stoolId, stoolBlock);
             RegistryObject<StoolBlock> stool = RegistryObject.create(stoolId, ForgeRegistries.BLOCKS);
@@ -285,8 +293,12 @@ public final class FADynamicFurniture extends AbstractPackResources {
 
     private static void onAddPackFinders(AddPackFindersEvent event) {
         PackType type = event.getPackType();
+        String packId = type == PackType.CLIENT_RESOURCES
+                ? "zz_" + FarmersAssortment.MOD_ID + ":dynamic_furniture"
+                : FarmersAssortment.MOD_ID + ":dynamic_furniture";
+
         event.addRepositorySource(consumer -> {
-            Pack pack = Pack.readMetaAndCreate(FarmersAssortment.MOD_ID + ":dynamic_furniture",
+            Pack pack = Pack.readMetaAndCreate(packId,
                     Component.literal("Farmer's Assortment Dynamic Furniture"), true,
                     id -> new FADynamicFurniture(id, type), type, Pack.Position.BOTTOM, PackSource.BUILT_IN);
             if (pack != null) consumer.accept(pack);

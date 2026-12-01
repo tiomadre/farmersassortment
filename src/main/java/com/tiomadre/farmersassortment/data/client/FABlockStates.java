@@ -17,12 +17,14 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraftforge.client.model.generators.*;
 import net.minecraftforge.common.data.ExistingFileHelper;
 import net.minecraftforge.registries.RegistryObject;
 import vectorwing.farmersdelight.common.block.*;
 import vectorwing.farmersdelight.common.block.state.CookingPotSupport;
 import com.tiomadre.farmersassortment.core.block.state.FurnitureCoverType;
+import com.tiomadre.farmersassortment.core.block.state.FurnitureCoverType.TableCoverShape;
 import net.minecraft.data.CachedOutput;
 import net.minecraft.data.DataProvider;
 import java.nio.file.Path;
@@ -1331,8 +1333,22 @@ private void registerStools() {
         String name = Objects.requireNonNull(table.block().getId()).getPath();
         Map<String, ModelFile> modelsByState = new HashMap<>();
 
+        for (FurnitureCoverType cover : FurnitureCoverType.values()) {
+            if (cover.hasRug()) {
+                tableModel(name + "_" + cover.getSerializedName(), table.woodType(), table.legTexture(),
+                        table.topTexture(), cover, false, false, false, false);
+            }
+        }
+
+        if ("oak".equals(table.woodType())) {
+            tableModel(name, table.woodType(), table.legTexture(), table.topTexture(),
+                    FurnitureCoverType.NONE, false, false, false, false);
+            registerOakTableParts(table, name);
+            return;
+        }
+
         getVariantBuilder(table.block().get()).forAllStates(state -> {
-            FurnitureCoverType rugType = state.getValue(TableBlock.RUG);
+            TableCoverShape coverShape = state.getValue(TableBlock.COVER_SHAPE);
             boolean north = state.getValue(TableBlock.NORTH);
             boolean east = state.getValue(TableBlock.EAST);
             boolean south = state.getValue(TableBlock.SOUTH);
@@ -1342,14 +1358,17 @@ private void registerStools() {
             boolean modelNorth = upsideDown ? south : north;
             boolean modelSouth = upsideDown ? north : south;
 
-            String key = rugType.getSerializedName() + "_" + connectionKey(modelNorth, east, modelSouth, west);
+            String key = tableCoverPrefix(coverShape) + connectionKey(modelNorth, east, modelSouth, west);
             boolean noConnections = !modelNorth && !east && !modelSouth && !west;
-            String modelName = noConnections
-                    ? (rugType.hasRug() ? name + "_" + rugType.getSerializedName() : name)
-                    : name + "_" + key;
+            String modelName = noConnections && coverShape == TableCoverShape.BARE ? name : name + "_" + key;
             ModelFile selectedModel = modelsByState.computeIfAbsent(key, unused ->
-                    tableModel(modelName, table.woodType(), table.legTexture(), table.topTexture(), rugType,
-                            modelNorth, east, modelSouth, west));
+                    coverShape == TableCoverShape.BARE
+                            ? tableModel(modelName, table.woodType(), table.legTexture(), table.topTexture(),
+                                    FurnitureCoverType.NONE, modelNorth, east, modelSouth, west)
+                            : coveredTableModel(modelName, table.woodType(), table.legTexture(), table.topTexture(),
+                                    modLoc(TableCoverShape.COVER_TEXTURE),
+                                    modLoc(TableCoverShape.EDGE_TEXTURE), coverShape == TableCoverShape.CANVAS,
+                                    modelNorth, east, modelSouth, west));
 
             return ConfiguredModel.builder()
                     .modelFile(selectedModel)
@@ -1358,11 +1377,88 @@ private void registerStools() {
         });
     }
 
+    private void registerOakTableParts(TableDefinition table, String name) {
+        MultiPartBlockStateBuilder multipart = getMultipartBuilder(table.block().get());
+        for (TableCoverShape shape : TableCoverShape.values()) {
+            ResourceLocation template = modLoc("block/template/" + switch (shape) {
+                case BARE -> "table";
+                case CANVAS -> "covered_table";
+                case CARPET -> "covered_table_non_canvas";
+            });
+
+            for (JsonElement entry : readTableElements(template)) {
+                JsonObject element = entry.getAsJsonObject();
+                JsonArray from = element.getAsJsonArray("from");
+                JsonArray to = element.getAsJsonArray("to");
+                float x = from.get(0).getAsFloat();
+                float y = from.get(1).getAsFloat();
+                float z = from.get(2).getAsFloat();
+                String partName = name + "_" + tableCoverPrefix(shape);
+                Direction[] openSides;
+
+                if (y == 0 && to.get(1).getAsFloat() == 12) {
+                    Direction end = z < 8 ? Direction.NORTH : Direction.SOUTH;
+                    Direction side = x < 8 ? Direction.WEST : Direction.EAST;
+                    partName += "leg_" + end.getName() + "_" + side.getName();
+                    openSides = new Direction[]{end, side};
+                } else if (y == 10) {
+                    Direction side = x == to.get(0).getAsFloat()
+                            ? (x == 0 ? Direction.WEST : Direction.EAST)
+                            : (z == 0 ? Direction.NORTH : Direction.SOUTH);
+                    partName += "edge_" + side.getName();
+                    openSides = new Direction[]{side};
+                } else {
+                    partName += "top";
+                    openSides = new Direction[0];
+                }
+
+                BlockModelBuilder piece = models().withExistingParent(partName, template)
+                        .texture("leg", table.legTexture())
+                        .texture("top", table.topTexture())
+                        .texture("particle", table.legTexture());
+                if (shape != TableCoverShape.BARE) {
+                    piece.renderType("minecraft:cutout")
+                            .texture("cover", modLoc(TableCoverShape.COVER_TEXTURE))
+                            .texture("cover_edge", modLoc(TableCoverShape.EDGE_TEXTURE));
+                }
+                copyTableElement(piece, element);
+                addTablePart(multipart, piece, shape, false, openSides);
+                addTablePart(multipart, piece, shape, true, openSides);
+            }
+        }
+    }
+
+    private void addTablePart(MultiPartBlockStateBuilder multipart, ModelFile piece,
+                              TableCoverShape shape, boolean flipped, Direction[] openSides) {
+        var part = multipart.part().modelFile(piece).rotationX(flipped ? 180 : 0).addModel()
+                .condition(TableBlock.COVER_SHAPE, shape)
+                .condition(TableBlock.UPSIDE_DOWN, flipped);
+        for (Direction side : openSides) {
+            part.condition(tableConnection(side, flipped), false);
+        }
+        part.end();
+    }
+
+    private BooleanProperty tableConnection(Direction side, boolean flipped) {
+        return switch (side) {
+            case NORTH -> flipped ? TableBlock.SOUTH : TableBlock.NORTH;
+            case SOUTH -> flipped ? TableBlock.NORTH : TableBlock.SOUTH;
+            case EAST -> TableBlock.EAST;
+            case WEST -> TableBlock.WEST;
+            default -> throw new IllegalArgumentException("Expected a horizontal side: " + side);
+        };
+    }
+
+    private String tableCoverPrefix(TableCoverShape shape) {
+        return shape == TableCoverShape.BARE ? "" : shape.getSerializedName() + "_";
+    }
+
     private String connectionKey(boolean north, boolean east, boolean south, boolean west) {
-        return (north ? "n" : "-")
-                + (east ? "e" : "-")
-                + (south ? "s" : "-")
-                + (west ? "w" : "-");
+        String sides = (north ? "n" : "")
+                + (east ? "e" : "")
+                + (south ? "s" : "")
+                + (west ? "w" : "");
+        return sides.isEmpty() ? "single" : sides;
     }
 
     private BlockModelBuilder tableModel(String name, String woodType, ResourceLocation legTexture,
@@ -1449,13 +1545,7 @@ private void registerStools() {
     private void addNonCanvasTableElements(BlockModelBuilder builder,
                                            boolean north, boolean east, boolean south, boolean west) {
         if (nonCanvasTableElements == null) {
-            try (var stream = fileHelper.getResource(modLoc("block/template/covered_table_non_canvas"),
-                    PackType.CLIENT_RESOURCES, ".json", "models").open();
-                 var reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
-                nonCanvasTableElements = JsonParser.parseReader(reader).getAsJsonObject().getAsJsonArray("elements");
-            } catch (IOException exception) {
-                throw new IllegalStateException("Cannot read covered_table_non_canvas", exception);
-            }
+            nonCanvasTableElements = readTableElements(modLoc("block/template/covered_table_non_canvas"));
         }
         for (JsonElement entry : nonCanvasTableElements) {
             JsonObject source = entry.getAsJsonObject();
@@ -1474,39 +1564,60 @@ private void registerStools() {
                     || fx == tx && (fx == 0 && west || fx == 16 && east)) {
                 continue;
             }
-            var element = builder.element().from(fx, fy, fz).to(tx, ty, tz);
-            if (source.has("shade")) {
-                element.shade(source.get("shade").getAsBoolean());
-            }
-            if (source.has("rotation")) {
-                JsonObject rotation = source.getAsJsonObject("rotation");
-                JsonArray origin = rotation.getAsJsonArray("origin");
-                element.rotation().origin(origin.get(0).getAsFloat(), origin.get(1).getAsFloat(), origin.get(2).getAsFloat())
-                        .axis(Direction.Axis.valueOf(rotation.get("axis").getAsString().toUpperCase(Locale.ROOT)))
-                        .angle(rotation.get("angle").getAsFloat())
-                        .rescale(rotation.has("rescale") && rotation.get("rescale").getAsBoolean()).end();
-            }
-            for (var faceEntry : source.getAsJsonObject("faces").entrySet()) {
-                JsonObject faceSource = faceEntry.getValue().getAsJsonObject();
-                var face = element.face(Objects.requireNonNull(Direction.byName(faceEntry.getKey())))
-                        .texture(faceSource.get("texture").getAsString());
-                if (faceSource.has("uv")) {
-                    JsonArray uv = faceSource.getAsJsonArray("uv");
-                    face.uvs(uv.get(0).getAsFloat(), uv.get(1).getAsFloat(), uv.get(2).getAsFloat(), uv.get(3).getAsFloat());
-                }
-                if (faceSource.has("rotation")) {
-                    face.rotation(ModelBuilder.FaceRotation.values()[faceSource.get("rotation").getAsInt() / 90]);
-                }
-                if (faceSource.has("tintindex")) {
-                    face.tintindex(faceSource.get("tintindex").getAsInt());
-                }
-                if (faceSource.has("cullface")) {
-                    face.cullface(Direction.byName(faceSource.get("cullface").getAsString()));
-                }
-                face.end();
-            }
-            element.end();
+            copyTableElement(builder, source);
         }
+    }
+
+    private JsonArray readTableElements(ResourceLocation template) {
+        try (var stream = fileHelper.getResource(template, PackType.CLIENT_RESOURCES, ".json", "models").open();
+             var reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
+            return JsonParser.parseReader(reader).getAsJsonObject().getAsJsonArray("elements");
+        } catch (IOException exception) {
+            throw new IllegalStateException("Cannot read table model " + template, exception);
+        }
+    }
+
+    private void copyTableElement(BlockModelBuilder builder, JsonObject source) {
+        JsonArray from = source.getAsJsonArray("from");
+        JsonArray to = source.getAsJsonArray("to");
+        float fx = from.get(0).getAsFloat();
+        float fy = from.get(1).getAsFloat();
+        float fz = from.get(2).getAsFloat();
+        float tx = to.get(0).getAsFloat();
+        float ty = to.get(1).getAsFloat();
+        float tz = to.get(2).getAsFloat();
+        var element = builder.element().from(fx, fy, fz).to(tx, ty, tz);
+        if (source.has("shade")) {
+            element.shade(source.get("shade").getAsBoolean());
+        }
+        if (source.has("rotation")) {
+            JsonObject rotation = source.getAsJsonObject("rotation");
+            JsonArray origin = rotation.getAsJsonArray("origin");
+            element.rotation().origin(origin.get(0).getAsFloat(), origin.get(1).getAsFloat(), origin.get(2).getAsFloat())
+                    .axis(Direction.Axis.valueOf(rotation.get("axis").getAsString().toUpperCase(Locale.ROOT)))
+                    .angle(rotation.get("angle").getAsFloat())
+                    .rescale(rotation.has("rescale") && rotation.get("rescale").getAsBoolean()).end();
+        }
+        for (var faceEntry : source.getAsJsonObject("faces").entrySet()) {
+            JsonObject faceSource = faceEntry.getValue().getAsJsonObject();
+            var face = element.face(Objects.requireNonNull(Direction.byName(faceEntry.getKey())))
+                    .texture(faceSource.get("texture").getAsString());
+            if (faceSource.has("uv")) {
+                JsonArray uv = faceSource.getAsJsonArray("uv");
+                face.uvs(uv.get(0).getAsFloat(), uv.get(1).getAsFloat(), uv.get(2).getAsFloat(), uv.get(3).getAsFloat());
+            }
+            if (faceSource.has("rotation")) {
+                face.rotation(ModelBuilder.FaceRotation.values()[faceSource.get("rotation").getAsInt() / 90]);
+            }
+            if (faceSource.has("tintindex")) {
+                face.tintindex(faceSource.get("tintindex").getAsInt());
+            }
+            if (faceSource.has("cullface")) {
+                face.cullface(Direction.byName(faceSource.get("cullface").getAsString()));
+            }
+            face.end();
+        }
+        element.end();
     }
 
     private void addAlabasterBaseTableElements(BlockModelBuilder b, boolean north, boolean east, boolean south, boolean west) {

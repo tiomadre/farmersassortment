@@ -152,8 +152,8 @@
     "5": "#cover",
     "6": "#cover_edge",
     "7": "farmersassortment:block/alabaster_cooking_pot_tray_top",
-    "cover": "farmersdelight:block/canvas_rug",
-    "cover_edge": "farmersdelight:block/canvas_rug_fraying",
+    "cover": "farmersassortment:block/white_canvas_rug",
+    "cover_edge": "farmersassortment:block/white_canvas_rug_extrudes",
     "leg": "farmersassortment:block/alabaster_table",
     "particle": "farmersassortment:block/alabaster_table",
     "top": "farmersassortment:block/alabaster_table_end"

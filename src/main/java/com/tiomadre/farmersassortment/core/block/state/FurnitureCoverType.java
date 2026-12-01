@@ -10,6 +10,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CarpetBlock;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.registries.ForgeRegistries;
 import org.jetbrains.annotations.NotNull;
 
@@ -122,5 +123,36 @@ public enum FurnitureCoverType implements StringRepresentable {
                 || blockItem.getBlock().defaultBlockState().is(CARPETS)
                 || blockItem.getBlock().defaultBlockState().is(FORGE_CARPETS)
                 || blockItem.getBlock().defaultBlockState().is(COMMON_CARPETS));
+    }
+
+    public enum TableCoverShape implements StringRepresentable {
+        BARE("bare"),
+        CANVAS("canvas"),
+        CARPET("carpet");
+
+        public static final String COVER_TEXTURE = "block/white_canvas_rug";
+        public static final String EDGE_TEXTURE = "block/white_canvas_rug_extrudes";
+
+        private final String name;
+
+        TableCoverShape(String name) {
+            this.name = name;
+        }
+
+        public static TableCoverShape fromType(FurnitureCoverType cover) {
+            if (cover == null || !cover.hasRug()) {
+                return BARE;
+            }
+            return cover.isCanvas() ? CANVAS : CARPET;
+        }
+
+        public static TableCoverShape fromStack(ItemStack stack) {
+            return stack.isEmpty() ? BARE : fromType(FurnitureCoverType.fromItem(stack.getItem()));
+        }
+
+        @Override
+        public String getSerializedName() {
+            return name;
+        }
     }
 }

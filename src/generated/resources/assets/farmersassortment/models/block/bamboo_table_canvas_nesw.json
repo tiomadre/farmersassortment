@@ -94,8 +94,8 @@
     "7": "#top",
     "8": "#cover",
     "9": "#cover_edge",
-    "cover": "farmersdelight:block/canvas_rug",
-    "cover_edge": "farmersdelight:block/canvas_rug_fraying",
+    "cover": "farmersassortment:block/white_canvas_rug",
+    "cover_edge": "farmersassortment:block/white_canvas_rug_extrudes",
     "leg": "minecraft:block/stripped_bamboo_block",
     "particle": "minecraft:block/stripped_bamboo_block",
     "top": "minecraft:block/bamboo_block_top"

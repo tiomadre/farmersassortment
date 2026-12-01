@@ -8,6 +8,7 @@ import com.tiomadre.farmersassortment.core.block.entity.StoolBlockEntity;
 import com.tiomadre.farmersassortment.core.item.StoolItem;
 import com.tiomadre.farmersassortment.core.block.entity.TableBlockEntity;
 import com.tiomadre.farmersassortment.core.block.state.FurnitureCoverType;
+import com.tiomadre.farmersassortment.core.block.state.FurnitureCoverType.TableCoverShape;
 import com.tiomadre.farmersassortment.core.item.TableItem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -15,6 +16,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.ItemOverrides;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -26,8 +28,8 @@ import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.EnumProperty;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ModelEvent;
 import net.minecraftforge.client.model.BakedModelWrapper;
@@ -46,14 +48,17 @@ import net.minecraft.world.item.Item;
 @Mod.EventBusSubscriber(modid = FarmersAssortment.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.MOD)
 public class FurnitureCoverModel extends BakedModelWrapper<BakedModel> {
     private static final ResourceLocation PLACEHOLDER = new ResourceLocation("minecraft", "block/white_wool");
+    private static final ResourceLocation TABLE_TOP = new ResourceLocation(FarmersAssortment.MOD_ID, TableCoverShape.COVER_TEXTURE);
+    private static final ResourceLocation TABLE_EDGE = new ResourceLocation(FarmersAssortment.MOD_ID, TableCoverShape.EDGE_TEXTURE);
     private static final ModelProperty<Integer> COVER_COLOR = new ModelProperty<>();
     private static final Map<Item, CoverSurface> SURFACES = new ConcurrentHashMap<>();
     private static final CoverSource TABLE = new CoverSource(
-            TableBlock.RUG, TableBlockEntity.COVER,
+            state -> state.hasProperty(TableBlock.COVER_SHAPE), TableBlockEntity.COVER,
             stack -> TableItem.getRug(stack) == FurnitureCoverType.CUSTOM_CARPET
                     ? TableItem.getCovering(stack) : ItemStack.EMPTY);
     private static final CoverSource STOOL = new CoverSource(
-            StoolBlock.RUG, StoolBlockEntity.COVER,
+            state -> state.hasProperty(StoolBlock.RUG) && state.getValue(StoolBlock.RUG) == FurnitureCoverType.CUSTOM_CARPET,
+            StoolBlockEntity.COVER,
             stack -> StoolItem.getRug(stack) == FurnitureCoverType.CUSTOM_CARPET
                     ? StoolItem.getCovering(stack) : ItemStack.EMPTY);
     private final CoverSource source;
@@ -118,7 +123,8 @@ public class FurnitureCoverModel extends BakedModelWrapper<BakedModel> {
     public ModelData getModelData(BlockAndTintGetter level, BlockPos pos, BlockState state, ModelData data) {
         ModelData inherited = originalModel.getModelData(level, pos, state, data);
         ItemStack cover = inherited.get(source.cover());
-        if (cover != null && cover.getItem() instanceof BlockItem blockItem) {
+        if (cover != null && cover.getItem() instanceof BlockItem blockItem
+                && (source != TABLE || FurnitureCoverType.fromItem(cover.getItem()) == FurnitureCoverType.CUSTOM_CARPET)) {
             CoverSurface surface = surface(cover);
             int color = surface.tintIndex() < 0 ? -1 : Minecraft.getInstance().getBlockColors()
                     .getColor(blockItem.getBlock().defaultBlockState(), level, pos, surface.tintIndex());
@@ -137,10 +143,12 @@ public class FurnitureCoverModel extends BakedModelWrapper<BakedModel> {
                                     ModelData data, @Nullable RenderType renderType) {
         List<BakedQuad> quads = originalModel.getQuads(state, side, random, data, renderType);
         ItemStack cover = itemCover;
-        if (state != null && state.hasProperty(source.rug())
-                && state.getValue(source.rug()) == FurnitureCoverType.CUSTOM_CARPET) {
+        if (state != null && source.usesCoverData().test(state)) {
             ItemStack stored = data.get(source.cover());
             cover = stored == null ? ItemStack.EMPTY : stored;
+            if (source == TABLE) {
+                return retextureTable(quads, cover, data);
+            }
         }
         if (!(cover.getItem() instanceof BlockItem)) {
             return quads;
@@ -153,6 +161,43 @@ public class FurnitureCoverModel extends BakedModelWrapper<BakedModel> {
         for (BakedQuad quad : quads) {
             result.add(quad.getSprite().contents().name().equals(PLACEHOLDER)
                     ? retexture(quad, surface.sprite(), color) : quad);
+        }
+        return result;
+    }
+
+    private static List<BakedQuad> retextureTable(List<BakedQuad> quads, ItemStack cover, ModelData data) {
+        if (cover.isEmpty()) {
+            return quads;
+        }
+        FurnitureCoverType type = FurnitureCoverType.fromItem(cover.getItem());
+        if (type == null || !type.hasRug()) {
+            return quads;
+        }
+
+        TextureAtlasSprite top;
+        TextureAtlasSprite edge;
+        int color = -1;
+        if (type == FurnitureCoverType.CUSTOM_CARPET) {
+            top = surface(cover).sprite();
+            edge = top;
+            Integer tint = data.get(COVER_COLOR);
+            color = tint == null ? -1 : tint;
+        } else {
+            var atlas = Minecraft.getInstance().getTextureAtlas(TextureAtlas.LOCATION_BLOCKS);
+            top = atlas.apply(new ResourceLocation(type.texturePath()));
+            edge = atlas.apply(new ResourceLocation(type.extrudeTexturePath()));
+        }
+
+        List<BakedQuad> result = new ArrayList<>(quads.size());
+        for (BakedQuad quad : quads) {
+            ResourceLocation sprite = quad.getSprite().contents().name();
+            if (sprite.equals(TABLE_TOP)) {
+                result.add(retexture(quad, top, color));
+            } else if (sprite.equals(TABLE_EDGE)) {
+                result.add(retexture(quad, edge, color));
+            } else {
+                result.add(quad);
+            }
         }
         return result;
     }
@@ -197,7 +242,7 @@ public class FurnitureCoverModel extends BakedModelWrapper<BakedModel> {
         return new BakedQuad(vertices, -1, quad.getDirection(), target, quad.isShade());
     }
 
-    private record CoverSource(EnumProperty<FurnitureCoverType> rug,
+    private record CoverSource(Predicate<BlockState> usesCoverData,
                                ModelProperty<ItemStack> cover,
                                Function<ItemStack, ItemStack> itemCover) {
     }
